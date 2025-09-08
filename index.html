@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Malware Logs Viewer</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        /* Custom hover effect for navbar and buttons */
+        .nav-link:hover {
+            transform: scale(1.05);
+            transition: transform 0.2s ease, background-color 0.2s ease;
+        }
+        .severity-critical { background-color: #fee2e2; border-left: 4px solid #dc2626; }
+        .severity-high { background-color: #fef3c7; border-left: 4px solid #f59e0b; }
+        .severity-medium { background-color: #fef9c3; border-left: 4px solid #ca8a04; }
+        .severity-low { background-color: #d1fae5; border-left: 4px solid #10b981; }
+        .loading-spinner {
+            border: 4px solid #f3f3f3;
+            border-top: 4px solid #3b82f6;
+            border-radius: 50%;
+            width: 24px;
+            height: 24px;
+            animation: spin 1s linear infinite;
+            margin: auto;
+        }
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+    </style>
+</head>
+<body class="bg-gray-100 text-gray-800 min-h-screen">
+    <!-- Navigation Bar -->
+    <nav class="bg-blue-800 text-white p-4 fixed w-full top-0 z-10 shadow-md">
+        <div class="max-w-7xl mx-auto flex justify-between items-center">
+            <h1 class="text-xl font-bold">Cybersecurity Dashboard</h1>
+            <div class="flex space-x-4">
+                <a href="#" class="nav-link px-4 py-2 rounded bg-blue-600 hover:bg-blue-700">Malware Logs</a>
+                <a href="#" class="nav-link px-4 py-2 rounded bg-blue-600 hover:bg-blue-700">Threat Insights</a>
+                <a href="#" class="nav-link px-4 py-2 rounded bg-blue-600 hover:bg-blue-700">Security Tips</a>
+            </div>
+        </div>
+    </nav>
+
+    <!-- Main Content -->
+    <div class="max-w-4xl mx-auto bg-white p-6 rounded-lg shadow-lg mt-20">
+        <h1 class="text-2xl font-bold mb-6 text-center">Malware Logs Viewer</h1>
+
+        <!-- Filter Section -->
+        <div class="mb-6 grid grid-cols-1 md:grid-cols-2 gap-4">
+            <select id="malwareTypeFilter" class="border rounded px-3 py-2 w-full focus:outline-none focus:ring-2 focus:ring-blue-500">
+                <option value="">Select Malware Type</option>
+                <!-- Populated dynamically -->
+            </select>
+            <select id="severityFilter" class="border rounded px-3 py-2 w-full focus:outline-none focus:ring-2 focus:ring-blue-500">
+                <option value="">Select Severity</option>
+                <option value="low">Low</option>
+                <option value="medium">Medium</option>
+                <option value="high">High</option>
+                <option value="critical">Critical</option>
+            </select>
+            <select id="frequencyFilter" class="border rounded px-3 py-2 w-full focus:outline-none focus:ring-2 focus:ring-blue-500">
+                <option value="">Select Frequency</option>
+                <option value="high">High</option>
+                <option value="medium">Medium</option>
+                <option value="low">Low</option>
+            </select>
+            <select id="sortOrder" class="border rounded px-3 py-2 w-full focus:outline-none focus:ring-2 focus:ring-blue-500">
+                <option value="">Sort By Severity</option>
+                <option value="asc">Low to High</option>
+                <option value="desc">High to Low</option>
+            </select>
+        </div>
+
+        <!-- Buttons -->
+        <div class="flex space-x-4 mb-6">
+            <button id="filterBtn" class="bg-blue-600 text-white px-4 py-2 rounded hover:bg-blue-700 hover:scale-105 transition-transform">Filter</button>
+            <button id="resetBtn" class="bg-gray-500 text-white px-4 py-2 rounded hover:bg-gray-600 hover:scale-105 transition-transform">Reset Filters</button>
+        </div>
+
+        <!-- Results Section -->
+        <div id="results" class="space-y-4">
+            <div id="loading" class="hidden loading-spinner"></div>
+        </div>
+    </div>
+
+    <script>
+        const resultsDiv = document.getElementById('results');
+        const loadingDiv = document.getElementById('loading');
+        const malwareTypeSelect = document.getElementById('malwareTypeFilter');
+        const severitySelect = document.getElementById('severityFilter');
+        const frequencySelect = document.getElementById('frequencyFilter');
+        const sortOrderSelect = document.getElementById('sortOrder');
+        const filterBtn = document.getElementById('filterBtn');
+        const resetBtn = document.getElementById('resetBtn');
+
+        // Severity order for sorting
+        const severityOrder = { critical: 4, high: 3, medium: 2, low: 1 };
+
+        // Populate malware type dropdown
+        const populateMalwareTypes = async () => {
+            try {
+                const response = await fetch('http://localhost:3000/api/items');
+                const types = await response.json();
+                const uniqueTypes = [...new Set(types)]; // Remove duplicates
+                malwareTypeSelect.innerHTML = '<option value="">Select Malware Type</option>';
+                uniqueTypes.forEach(type => {
+                    const option = document.createElement('option');
+                    option.value = type;
+                    option.textContent = type;
+                    malwareTypeSelect.appendChild(option);
+                });
+            } catch (error) {
+                console.error('Error fetching malware types:', error);
+            }
+        };
+
+        // Fetch and filter data
+        const fetchData = async () => {
+            loadingDiv.classList.remove('hidden');
+            resultsDiv.innerHTML = '';
+            let url = 'http://localhost:3000/api?';
+            const malwareType = malwareTypeSelect.value;
+            const severity = severitySelect.value;
+
+            if (malwareType) url += `name=${encodeURIComponent(malwareType)}&`;
+            if (severity) url += `severity=${encodeURIComponent(severity)}&`;
+
+            try {
+                const response = await fetch(url);
+                let data = await response.json();
+
+                // Client-side frequency filtering
+                const frequency = frequencySelect.value;
+                if (frequency) {
+                    data = data.filter(item => item.frequency.toLowerCase() === frequency.toLowerCase());
+                }
+
+                // Client-side sorting
+                const sortOrder = sortOrderSelect.value;
+                if (sortOrder) {
+                    data.sort((a, b) => {
+                        const valA = severityOrder[a.severity.toLowerCase()];
+                        const valB = severityOrder[b.severity.toLowerCase()];
+                        return sortOrder === 'asc' ? valA - valB : valB - valA;
+                    });
+                }
+
+                displayResults(data);
+            } catch (error) {
+                resultsDiv.innerHTML = `<div class="text-red-500">Error fetching data: ${error.message}</div>`;
+                console.error(error);
+            } finally {
+                loadingDiv.classList.add('hidden');
+            }
+        };
+
+        // Display results
+        const displayResults = (data) => {
+            if (data.length === 0) {
+                resultsDiv.innerHTML = `<div class="text-gray-500 text-center">No malware logs found. Try adjusting your filters.</div>`;
+                return;
+            }
+
+            resultsDiv.innerHTML = '';
+            data.forEach(item => {
+                const card = document.createElement('div');
+                card.className = `border rounded p-4 bg-gray-50 severity-${item.severity.toLowerCase()} shadow-sm`;
+                card.innerHTML = `
+                    <h2 class="text-xl font-semibold">${item.name}</h2>
+                    <p><strong>Severity:</strong> ${item.severity}</p>
+                    <p><strong>Frequency:</strong> ${item.frequency}</p>
+                    <p>${item.description}</p>
+                `;
+                resultsDiv.appendChild(card);
+            });
+        };
+
+        // Reset filters
+        const resetFilters = () => {
+            malwareTypeSelect.value = '';
+            severitySelect.value = '';
+            frequencySelect.value = '';
+            sortOrderSelect.value = '';
+            fetchData();
+        };
+
+        // Event listeners
+        filterBtn.addEventListener('click', fetchData);
+        resetBtn.addEventListener('click', resetFilters);
+
+        // Initial load
+        populateMalwareTypes();
+        fetchData();
+    </script>
+</body>
+</html>
