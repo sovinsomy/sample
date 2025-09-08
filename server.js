@@ -1,5 +1,7 @@
 const http = require('http');
 const url = require('url');
+const fs = require('fs');
+const path = require('path');
 
 // Sample malware data (unchanged)
 const malwareData = [
@@ -45,54 +47,75 @@ const uniqueTypes = [...new Set(malwareData.map(item => item.name))];
 
 // Create server
 const server = http.createServer((req, res) => {
-    const parsedUrl = url.parse(req.url, true);
-    const pathname = parsedUrl.pathname;
-    const query = parsedUrl.query;
+    try {
+        // Only allow GET requests
+        if (req.method !== 'GET') {
+            res.writeHead(405);
+            res.end(JSON.stringify({ message: 'Method not allowed' }));
+            return;
+        }
 
-    // Enable CORS
-    res.setHeader('Access-Control-Allow-Origin', '*');
-    res.setHeader('Content-Type', 'application/json');
+        const parsedUrl = url.parse(req.url, true);
+        const pathname = parsedUrl.pathname;
+        const query = parsedUrl.query;
 
-    if (pathname === '/api') {
-        let result = malwareData;
+        // Serve static index.html for root path
+        if (pathname === '/') {
+            const filePath = path.join(__dirname, 'index.html');
+            fs.readFile(filePath, (err, content) => {
+                if (err) {
+                    res.writeHead(500);
+                    res.end(JSON.stringify({ message: 'Error serving page' }));
+                    console.error('Error reading index.html:', err);
+                    return;
+                }
+                res.writeHead(200, { 'Content-Type': 'text/html' });
+                res.end(content);
+            });
+            return;
+        }
 
-        // Filter by query parameters if provided
-        if (query.name) {
-            const searchTerm = query.name.toLowerCase();
-            // Hybrid matching: exact if it matches a unique type, otherwise partial
-            const isExactType = uniqueTypes.some(type => type.toLowerCase() === searchTerm);
-            if (isExactType) {
-                result = result.filter(item => item.name.toLowerCase() === searchTerm);
-            } else {
-                result = result.filter(item => item.name.toLowerCase().includes(searchTerm));
+        // Enable CORS for API routes
+        res.setHeader('Access-Control-Allow-Origin', '*');
+        res.setHeader('Content-Type', 'application/json');
+
+        if (pathname === '/api') {
+            let result = malwareData;
+
+            // Filter by malware type (exact match only)
+            if (query.name) {
+                result = result.filter(item => item.name.toLowerCase() === query.name.toLowerCase());
             }
-        }
-        if (query.severity) {
-            result = result.filter(item => item.severity.toLowerCase() === query.severity.toLowerCase());
-        }
-        // NEW: Filter by frequency (server-side support)
-        if (query.frequency) {
-            result = result.filter(item => item.frequency.toLowerCase() === query.frequency.toLowerCase());
-        }
+            if (query.severity) {
+                result = result.filter(item => item.severity.toLowerCase() === query.severity.toLowerCase());
+            }
+            if (query.frequency) {
+                result = result.filter(item => item.frequency.toLowerCase() === query.frequency.toLowerCase());
+            }
 
-        res.writeHead(200);
-        res.end(JSON.stringify(result));
-    } else if (pathname === '/api/types') {
-        // NEW: Endpoint for unique malware types (cleaner than /api/items which had duplicates)
-        res.writeHead(200);
-        res.end(JSON.stringify(uniqueTypes));
-    } else if (pathname === '/api/items') {
-        // Keep existing for backward compatibility, but it returns all names (with duplicates)
-        res.writeHead(200);
-        res.end(JSON.stringify(malwareData.map(item => item.name)));
-    } else {
-        res.writeHead(404);
-        res.end(JSON.stringify({ message: "Not Found" }));
+            res.writeHead(200);
+            res.end(JSON.stringify(result));
+        } else if (pathname === '/api/types') {
+            // Endpoint for unique malware types
+            res.writeHead(200);
+            res.end(JSON.stringify(uniqueTypes));
+        } else if (pathname === '/api/items') {
+            // Endpoint for all names (with duplicates, for compatibility)
+            res.writeHead(200);
+            res.end(JSON.stringify(malwareData.map(item => item.name)));
+        } else {
+            res.writeHead(404);
+            res.end(JSON.stringify({ message: "Not Found" }));
+        }
+    } catch (err) {
+        res.writeHead(500);
+        res.end(JSON.stringify({ message: 'Internal server error' }));
+        console.error('Server error:', err);
     }
 });
 
 // Start server
-const PORT = 3000;
+const PORT = process.env.PORT || 3000;
 server.listen(PORT, () => {
     console.log(`Server running at http://localhost:${PORT}/`);
 });

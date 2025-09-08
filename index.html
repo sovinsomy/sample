@@ -101,7 +101,7 @@
         // Populate malware type dropdown
         const populateMalwareTypes = async () => {
             try {
-                const response = await fetch('http://localhost:3000/api/items');
+                const response = await fetch('/api/items');
                 const types = await response.json();
                 const uniqueTypes = [...new Set(types)]; // Remove duplicates
                 malwareTypeSelect.innerHTML = '<option value="">Select Malware Type</option>';
@@ -120,7 +120,7 @@
         const fetchData = async () => {
             loadingDiv.classList.remove('hidden');
             resultsDiv.innerHTML = '';
-            let url = 'http://localhost:3000/api?';
+            let url = '/api?';
             const malwareType = malwareTypeSelect.value;
             const severity = severitySelect.value;
 
